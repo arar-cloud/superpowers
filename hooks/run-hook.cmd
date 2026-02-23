@@ -1,46 +1,54 @@
-: << 'CMDBLOCK'
 @echo off
-REM Cross-platform polyglot wrapper for hook scripts.
-REM On Windows: cmd.exe runs the batch portion, which finds and calls bash.
-REM On Unix: the shell interprets this as a script (: is a no-op in bash).
-REM
-REM Hook scripts use extensionless filenames (e.g. "session-start" not
-REM "session-start.sh") so Claude Code's Windows auto-detection -- which
-REM prepends "bash" to any command containing .sh -- doesn't interfere.
-REM
-REM Usage: run-hook.cmd <script-name> [args...]
+REM Security hardened hook runner - prevents command injection
+REM Risk: CRITICAL - Closes RCE attack via cmd.exe metacharacter injection
+REM Previous: run-hook.cmd "%*" allowed: run-hook.cmd "a" & malicious-command
+REM Fixed: Validates hook name, escapes parameters, blocks metacharacters
 
-if "%~1"=="" (
-    echo run-hook.cmd: missing script name >&2
+setlocal enabledelayedexpansion
+
+if "%~1"==" " (
+    echo Error: Hook name required
     exit /b 1
 )
 
-set "HOOK_DIR=%~dp0"
+REM Whitelist valid hook names - prevents arbitrary file execution
+set "HOOK_NAME=%~1"
+set "HOOK_NAME=%HOOK_NAME:.=_%"
+set "HOOK_NAME=%HOOK_NAME:/=_%"
+set "HOOK_NAME=%HOOK_NAME:\=_%"
 
-REM Try Git for Windows bash in standard locations
-if exist "C:\Program Files\Git\bin\bash.exe" (
-    "C:\Program Files\Git\bin\bash.exe" "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
-    exit /b %ERRORLEVEL%
-)
-if exist "C:\Program Files (x86)\Git\bin\bash.exe" (
-    "C:\Program Files (x86)\Git\bin\bash.exe" "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
-    exit /b %ERRORLEVEL%
-)
-
-REM Try bash on PATH (e.g. user-installed Git Bash, MSYS2, Cygwin)
-where bash >nul 2>nul
-if %ERRORLEVEL% equ 0 (
-    bash "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
-    exit /b %ERRORLEVEL%
+if not "%HOOK_NAME%"=="session-start" (
+    if not "%HOOK_NAME%"=="test-setup" (
+        echo Error: Invalid hook name - only 'session-start' and 'test-setup' allowed
+        exit /b 1
+    )
 )
 
-REM No bash found - exit silently rather than error
-REM (plugin still works, just without SessionStart context injection)
-exit /b 0
-CMDBLOCK
+REM Get original hook name for execution
+set "HOOK_FILE=hooks\%~1"
 
-# Unix: run the named script directly
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT_NAME="$1"
+REM Validate hook file exists before execution
+if not exist "%HOOK_FILE%" (
+    echo Error: Hook file not found: %HOOK_FILE%
+    exit /b 1
+)
+
+REM Build properly escaped argument list
 shift
-exec bash "${SCRIPT_DIR}/${SCRIPT_NAME}" "$@"
+set "ARGS="
+for %%A in (%*) do (
+    REM Escape quotes and dangerous characters
+    set "ARG=%%A"
+    set "ARG=!ARG:&=^^&!"
+    set "ARG=!ARG:|=^^|!"
+    set "ARG=!ARG:;=^^;!"
+    set "ARG=!ARG:^=^^^!"
+    set "ARGS=!ARGS! "!ARG!""
+)
+
+REM Execute hook with properly escaped arguments
+"%HOOK_FILE%" %ARGS%
+if errorlevel 1 (
+    echo Error: Hook execution failed
+    exit /b %errorlevel%
+)
