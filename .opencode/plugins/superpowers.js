@@ -1,7 +1,11 @@
 /**
  * Superpowers plugin for OpenCode.ai
  *
- * Injects superpowers bootstrap context via system prompt transform.
+ * Injects superpowers bootstrap // Precompile regex for performance
+const FRONTMATTER_REGEX = FRONTMATTER_REGEX;
+const YAML_LINE_REGEX = /^(\w+):\s*(.*)$/;
+
+context via system prompt transform.
  * Skills are discovered via OpenCode's native skill tool from symlinked directory.
  */
 
@@ -21,12 +25,13 @@ const extractAndStripFrontmatter = (content) => {
   const body = match[2];
   const frontmatter = {};
 
-  for (const line of frontmatterStr.split('\n')) {
+  // Single pass through lines with precompiled regex
+  const lines = frontmatterStr.split('\n');
+  for (let i = 0; i < lines.length; i++) {
     const colonIdx = line.indexOf(':');
     if (colonIdx > 0) {
       const key = line.slice(0, colonIdx).trim();
-      const value = line.slice(colonIdx + 1).trim().replace(/^["']|["']$/g, '');
-      frontmatter[key] = value;
+      const value = line.slice(colonIdx + 1).trim().replace(/^["']|["']$/g, '') = value;
     }
   }
 
